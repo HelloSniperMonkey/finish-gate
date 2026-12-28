@@ -1,0 +1,13 @@
+name: finish-gate
+model_api: openai-compatible/gpt-oss:20b
+model_base_url: https://llm.example.org/v1
+install: >-
+  uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
+env:
+  GATE: "1"
+  REVIEW_ROUNDS: "1"
+  VISION: "1"
+  COMPACT_AT_TOKENS: "40000"
+  MAX_OUTPUT_TOKENS: "12000"
