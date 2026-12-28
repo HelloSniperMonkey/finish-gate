@@ -23,6 +23,8 @@ REVIEW_ROUNDS = int(os.environ.get("REVIEW_ROUNDS", "1"))
 VISION = os.environ.get("VISION", "1") == "1"
 MAX_GATE_ROUNDS = 5
 REVIEW_SHARE = 0.2  # of the time left, per review
+NUDGE_TURNS = (25, 50, 80)  # turns at which an unsaved deliverable triggers a reminder
+NUDGE_SHARES = (0.33, 0.6, 0.85)  # the same, by share of the time used
 KEEP_IMAGES = 2
 IMAGE_TOKENS = 1600
 MAX_SIDE = 1568
@@ -147,7 +149,7 @@ class EngineeringAgent(core.Agent):
         self.pending.append(render(await self.session.read_file(self.path(path)), path, int(page), crop))
         return f"{self.pending[-1][1]}: shown in the next message"
 
-    def after_tools(self) -> None:
+    async def after_tools(self) -> None:
         if not self.pending:
             return
         content: list[dict[str, Any]] = []
@@ -221,6 +223,8 @@ class Worker(EngineeringAgent):
         self.started = 0.0
         self.rounds = self.reviews = 0
         self.warned: set[str] = set()
+        self.turns = self.nudged = 0
+        self.total = session.time_left()
         if GATE:
             self.tools.append(CONTRACT_TOOL)
             self.extra_handlers["set_contract"] = self.set_contract
@@ -249,6 +253,30 @@ class Worker(EngineeringAgent):
         return "Deliverables:\n" + "\n".join(self.deliverables) + "\nBinding requirements:\n" + "\n".join(
             f"{n}. {r}" for n, r in enumerate(self.requirements, 1)
         )
+
+    async def after_tools(self) -> None:
+        await super().after_tools()
+        self.turns += 1
+        if not GATE or self.nudged >= len(NUDGE_TURNS):
+            return
+        left = self.session.time_left()
+        used = 0.0 if not self.total or left is None else 1 - left / self.total
+        if self.turns < NUDGE_TURNS[self.nudged] and used < NUDGE_SHARES[self.nudged]:
+            return
+        self.nudged += 1
+        if self.deliverables:
+            missing = [h for h in (await self.check_files())[0] if h.endswith((": missing", "is empty", "since the task began"))]
+            if not missing:
+                return
+            what = "These deliverables do not exist yet:\n- " + "\n- ".join(missing[:20])
+        else:
+            what = "You have not called set_contract."
+        await self.session.log(f"nudge {self.nudged}: turn {self.turns}, {used:.0%} of the time used")
+        self.messages.append({
+            "role": "user",
+            "content": f"{what}\nIf the run is cut off now it scores zero. Save a complete first version from what you "
+            "already know, then go on improving it in place.",
+        })
 
     async def compact(self, force: bool = False) -> bool:
         before = len(self.messages)

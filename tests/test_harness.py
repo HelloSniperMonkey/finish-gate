@@ -106,9 +106,26 @@ def test_compaction_keeps_contract_and_drops_old_images(tmp_path, monkeypatch):
     assert "units in kN" in w.messages[2]["content"]
     for i in range(4):
         w.pending = [("data:image/png;base64," + "A" * 400_000, f"p{i}")]
-        w.after_tools()
+        asyncio.run(w.after_tools())
     assert sum(isinstance(m["content"], list) for m in w.messages) == harness.KEEP_IMAGES
     assert w.estimate_prompt_tokens() < 5000
+
+
+def test_unsaved_work_is_nudged_by_turns_and_by_time(tmp_path):
+    s = Session(tmp_path)
+    w = harness.Worker(s)
+    asyncio.run(w.set_contract(**CONTRACT))
+    for _ in range(harness.NUDGE_TURNS[0]):
+        assert not w.messages
+        asyncio.run(w.after_tools())
+    assert "do not exist yet" in w.messages[-1]["content"]
+    s.end = time.time() + 0.3 * w.total
+    asyncio.run(w.after_tools())
+    assert len(w.messages) == 2 and w.nudged == 2
+    asyncio.run(s.write_file(str(tmp_path / "out/result.json"), "[1]"))
+    s.end = time.time() + 0.1 * w.total
+    asyncio.run(w.after_tools())
+    assert len(w.messages) == 2 and w.nudged == 3
 
 
 def test_render_image_and_pdf_crop():

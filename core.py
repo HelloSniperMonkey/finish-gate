@@ -851,7 +851,7 @@ class Agent:
     """Returns why the answer `text` may not end the run, or None to accept."""
     return None
 
-  def after_tools(self) -> None:
+  async def after_tools(self) -> None:
     """Runs once the results of a turn's tool calls are in the conversation."""
 
   async def run(self) -> str:
@@ -940,7 +940,7 @@ class Agent:
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
-      self.after_tools()
+      await self.after_tools()
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
